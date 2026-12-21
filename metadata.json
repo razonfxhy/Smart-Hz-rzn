@@ -1,0 +1,6 @@
+{
+  "name": "Smart HZ",
+  "description": "Rooted display refresh rate controller (RefreshLock) for Android 16 / XOS 16 devices via SurfaceFlinger, device_config overrides, and optional KernelSU boot persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
