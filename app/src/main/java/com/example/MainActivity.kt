@@ -1,14 +1,18 @@
 package com.example
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -41,13 +45,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.components.AutoVariableButton
@@ -57,6 +65,7 @@ import com.example.ui.components.LogConsoleCard
 import com.example.ui.components.RefreshRateGrid
 import com.example.ui.components.SectionLabel
 import com.example.ui.components.TopHeaderBar
+import com.example.ui.components.VariableHzCard
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.GlassCardElevated
 import com.example.ui.theme.SmartHzTheme
@@ -89,11 +98,69 @@ private fun RefreshLockDashboard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val copiedMessage = stringResource(R.string.console_copied)
+    var startServiceAfterPermResult by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.refreshPermissions()
+        if (startServiceAfterPermResult) {
+            startServiceAfterPermResult = false
+            viewModel.startVariableHz()
+            val updatedPerms = BackgroundPermissionsHelper.checkStatus(context)
+            if (!updatedPerms.batteryUnrestricted) {
+                runCatching {
+                    context.startActivity(BackgroundPermissionsHelper.batteryOptimizationIntent(context))
+                }
+            }
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshPermissions()
+    }
 
     LaunchedEffect(state.pendingFeedback) {
         val message = state.pendingFeedback ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         viewModel.consumeFeedback()
+    }
+
+    val requestNotifications: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.refreshPermissions()
+        }
+    }
+
+    val requestBatteryExemption: () -> Unit = {
+        runCatching {
+            context.startActivity(BackgroundPermissionsHelper.batteryOptimizationIntent(context))
+        }
+    }
+
+    val requestOverlay: () -> Unit = {
+        runCatching {
+            context.startActivity(BackgroundPermissionsHelper.overlayPermissionIntent(context))
+        }
+    }
+
+    val handleToggleVariableHz: (Boolean) -> Unit = { enable ->
+        if (!enable) {
+            viewModel.stopVariableHz(restoreAuto = true)
+        } else {
+            val perms = BackgroundPermissionsHelper.checkStatus(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !perms.notificationsGranted) {
+                startServiceAfterPermResult = true
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.startVariableHz()
+                if (!perms.batteryUnrestricted) {
+                    requestBatteryExemption()
+                }
+            }
+        }
     }
 
     Scaffold(
@@ -163,6 +230,22 @@ private fun RefreshLockDashboard(
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionLabel(text = stringResource(R.string.section_variable_hz))
+                    VariableHzCard(
+                        config = state.variableHzConfig,
+                        runtime = state.variableHzRuntime,
+                        permissions = state.permissionStatus,
+                        onToggleEnabled = handleToggleVariableHz,
+                        onSelectHighMode = viewModel::setVariableHighMode,
+                        onSelectLowMode = viewModel::setVariableLowMode,
+                        onTimeoutChange = viewModel::setVariableTimeoutMs,
+                        onRequestNotifications = requestNotifications,
+                        onRequestBatteryExemption = requestBatteryExemption,
+                        onRequestOverlay = requestOverlay
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel(text = stringResource(R.string.section_target_rate))
                     RefreshRateGrid(
                         selectedMode = state.selectedMode,
@@ -171,7 +254,7 @@ private fun RefreshLockDashboard(
                         onSelectMode = viewModel::selectMode
                     )
                     AutoVariableButton(
-                        isSelected = state.selectedMode == DisplayMode.AUTO,
+                        isSelected = state.selectedMode == DisplayMode.AUTO && !state.variableHzRuntime.isRunning,
                         enabled = !state.isExecuting,
                         onClick = { viewModel.selectMode(DisplayMode.AUTO) }
                     )

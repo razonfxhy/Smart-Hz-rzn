@@ -23,6 +23,13 @@ data class RefreshLockUiState(
     val selectedMode: DisplayMode = DisplayMode.AUTO,
     val hardLockEnabled: Boolean = false,
     val ksuModuleEnabled: Boolean = false,
+    val variableHzConfig: VariableHzConfig = VariableHzConfig(),
+    val variableHzRuntime: VariableHzRuntimeState = VariableHzRuntimeState(),
+    val permissionStatus: BackgroundPermissionStatus = BackgroundPermissionStatus(
+        notificationsGranted = false,
+        batteryUnrestricted = false,
+        overlayGranted = false
+    ),
     val isPolling: Boolean = false,
     val isExecuting: Boolean = false,
     val lastResult: ShellResult? = null,
@@ -32,19 +39,53 @@ data class RefreshLockUiState(
 
 class RefreshLockViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val appContext: Context = application.applicationContext
     private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _uiState = MutableStateFlow(
         RefreshLockUiState(
             hardLockEnabled = prefs.getBoolean(KEY_HARD_LOCK, false),
             selectedMode = DisplayMode.fromModeId(prefs.getInt(KEY_LAST_MODE_ID, DisplayMode.AUTO.modeId))
-                ?: DisplayMode.AUTO
+                ?: DisplayMode.AUTO,
+            variableHzConfig = VariableHzController.loadConfig(appContext),
+            permissionStatus = BackgroundPermissionsHelper.checkStatus(appContext)
         )
     )
     val uiState: StateFlow<RefreshLockUiState> = _uiState.asStateFlow()
 
     init {
+        observeVariableHzRuntime()
         initializeEnvironment()
+    }
+
+    private fun observeVariableHzRuntime() {
+        viewModelScope.launch {
+            VariableHzController.runtimeState.collect { runtime ->
+                _uiState.update { current ->
+                    val updatedActive = if (runtime.isRunning && runtime.currentTargetMode?.hz != null) {
+                        ActiveDisplayStatus(
+                            modeId = runtime.currentTargetMode.modeId,
+                            detectedHz = runtime.currentTargetMode.hz,
+                            exactFps = runtime.currentTargetMode.hz.toFloat(),
+                            rawLine = "Variable Hz (${runtime.phase.name})"
+                        )
+                    } else {
+                        current.activeStatus
+                    }
+                    current.copy(
+                        variableHzRuntime = runtime,
+                        activeStatus = updatedActive,
+                        lastResult = runtime.lastSwitchResult ?: current.lastResult
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshPermissions() {
+        _uiState.update {
+            it.copy(permissionStatus = BackgroundPermissionsHelper.checkStatus(appContext))
+        }
     }
 
     fun initializeEnvironment() {
@@ -116,6 +157,11 @@ class RefreshLockViewModel(application: Application) : AndroidViewModel(applicat
         val hardLock = _uiState.value.hardLockEnabled
         val ksuEnabled = _uiState.value.ksuModuleEnabled
 
+        // Stop Variable Hz service cleanly before locking a fixed mode or reverting to Auto.
+        if (_uiState.value.variableHzRuntime.isRunning) {
+            VariableHzService.stop(appContext, restoreAuto = false)
+        }
+
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -173,12 +219,67 @@ class RefreshLockViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun startVariableHz() {
+        val config = _uiState.value.variableHzConfig
+        VariableHzController.saveConfig(appContext, config)
+        VariableHzService.start(appContext, hardLock = _uiState.value.hardLockEnabled)
+        _uiState.update {
+            it.copy(
+                selectedMode = DisplayMode.AUTO,
+                pendingFeedback = "Variable Hz active: ${config.lowMode.shortLabel}↔${config.highMode.shortLabel} Hz (${config.timeoutMs / 1000f}s)"
+            )
+        }
+    }
+
+    fun stopVariableHz(restoreAuto: Boolean = true) {
+        VariableHzService.stop(appContext, restoreAuto = restoreAuto)
+        _uiState.update {
+            it.copy(pendingFeedback = "Variable Hz stopped")
+        }
+    }
+
+    fun setVariableHighMode(highMode: DisplayMode) {
+        val current = _uiState.value.variableHzConfig
+        val updated = VariableHzController.normalizeRange(highMode, current.lowMode)
+            .copy(timeoutMs = current.timeoutMs)
+        applyVariableConfigUpdate(updated)
+    }
+
+    fun setVariableLowMode(lowMode: DisplayMode) {
+        val current = _uiState.value.variableHzConfig
+        val updated = VariableHzController.normalizeRange(current.highMode, lowMode)
+            .copy(timeoutMs = current.timeoutMs)
+        applyVariableConfigUpdate(updated)
+    }
+
+    fun setVariableTimeoutMs(timeoutMs: Long) {
+        val current = _uiState.value.variableHzConfig
+        val clamped = timeoutMs.coerceIn(
+            VariableHzController.MIN_TIMEOUT_MS,
+            VariableHzController.MAX_TIMEOUT_MS
+        )
+        applyVariableConfigUpdate(current.copy(timeoutMs = clamped))
+    }
+
+    private fun applyVariableConfigUpdate(updated: VariableHzConfig) {
+        VariableHzController.saveConfig(appContext, updated)
+        _uiState.update { it.copy(variableHzConfig = updated) }
+        if (_uiState.value.variableHzRuntime.isRunning) {
+            VariableHzService.updateConfig(appContext, hardLock = _uiState.value.hardLockEnabled)
+        }
+    }
+
     fun toggleHardLock(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_HARD_LOCK, enabled).apply()
         val currentMode = _uiState.value.selectedMode
         val ksuEnabled = _uiState.value.ksuModuleEnabled
 
         _uiState.update { it.copy(hardLockEnabled = enabled) }
+
+        if (_uiState.value.variableHzRuntime.isRunning) {
+            VariableHzService.updateConfig(appContext, hardLock = enabled)
+            return
+        }
 
         if (_uiState.value.rootStatus == RootStatus.GRANTED && currentMode != DisplayMode.AUTO) {
             viewModelScope.launch {
@@ -220,7 +321,11 @@ class RefreshLockViewModel(application: Application) : AndroidViewModel(applicat
 
             _uiState.update { it.copy(isExecuting = true) }
             val result = if (enabled) {
-                val target = if (currentMode == DisplayMode.AUTO) DisplayMode.HZ_120 else currentMode
+                val target = if (currentMode == DisplayMode.AUTO) {
+                    _uiState.value.variableHzConfig.highMode
+                } else {
+                    currentMode
+                }
                 RefreshRateManager.installKsuModule(target, hardLock)
             } else {
                 RefreshRateManager.removeKsuModule()
@@ -232,7 +337,11 @@ class RefreshLockViewModel(application: Application) : AndroidViewModel(applicat
                 RefreshRateManager.checkKsuModuleInstalled()
             }
 
-            val resolvedHz = if (currentMode == DisplayMode.AUTO) 120 else currentMode.hz
+            val resolvedHz = if (currentMode == DisplayMode.AUTO) {
+                _uiState.value.variableHzConfig.highMode.hz
+            } else {
+                currentMode.hz
+            }
             _uiState.update {
                 it.copy(
                     isExecuting = false,
