@@ -13,7 +13,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -194,11 +193,11 @@ private fun RefreshLockDashboard(
             ) {
                 TopHeaderBar(rootStatus = state.rootStatus)
 
-                AnimatedVisibility(visible = state.rootStatus == RootStatus.DENIED) {
+                if (state.rootStatus == RootStatus.DENIED) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = StatusWarningMuted,
-                        border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(

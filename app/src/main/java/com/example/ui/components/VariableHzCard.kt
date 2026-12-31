@@ -1,12 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,11 +32,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -90,32 +81,20 @@ fun VariableHzCard(
     modifier: Modifier = Modifier
 ) {
     val isRunning = runtime.isRunning
-    val activeAccent by animateColorAsState(
-        targetValue = when {
-            !isRunning -> TextSecondary
-            runtime.phase == VariableHzPhase.TOUCH_ACTIVE -> ElectricCyan
-            runtime.phase == VariableHzPhase.IDLE_LOW -> EmeraldGlow
-            else -> StatusWarning
-        },
-        animationSpec = spring(stiffness = 380f),
-        label = "var_hz_accent"
-    )
-
-    val borderStroke = if (isRunning) {
-        BorderStroke(
-            width = 1.5.dp,
-            brush = Brush.linearGradient(
-                listOf(activeAccent.copy(alpha = 0.85f), EmeraldGlow.copy(alpha = 0.55f))
-            )
-        )
-    } else {
-        BorderStroke(1.dp, GlassBorder)
+    val activeAccent = when {
+        !isRunning -> TextSecondary
+        runtime.phase == VariableHzPhase.TOUCH_ACTIVE -> ElectricCyan
+        runtime.phase == VariableHzPhase.IDLE_LOW -> EmeraldGlow
+        else -> StatusWarning
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (isRunning) GlassCardElevated else GlassCardSurface,
-        border = borderStroke,
+        border = BorderStroke(
+            width = if (isRunning) 1.5.dp else 1.dp,
+            color = if (isRunning) activeAccent else GlassBorder
+        ),
         modifier = modifier
             .fillMaxWidth()
             .testTag("variable_hz_card")
@@ -125,35 +104,23 @@ fun VariableHzCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        if (isRunning) {
-                            Brush.horizontalGradient(
-                                listOf(activeAccent.copy(alpha = 0.14f), Color.Transparent)
-                            )
-                        } else {
-                            Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                        }
-                    )
                     .clickable { onToggleEnabled(!isRunning) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (isRunning) activeAccent.copy(alpha = 0.18f)
-                            else Color.White.copy(alpha = 0.06f)
-                        ),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isRunning) AmoledBlack else GlassCardElevated),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.TouchApp,
                         contentDescription = null,
                         tint = if (isRunning) activeAccent else TextSecondary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
@@ -198,7 +165,7 @@ fun VariableHzCard(
             }
 
             HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 14.dp),
                 color = GlassBorder
             )
 
@@ -206,8 +173,8 @@ fun VariableHzCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ModeRangeSelectorRow(
                     label = stringResource(R.string.variable_hz_high_label),
@@ -240,11 +207,11 @@ fun VariableHzCard(
                             text = stringResource(R.string.variable_hz_timeout_label),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary,
-                            letterSpacing = 1.1.sp
+                            letterSpacing = 1.0.sp
                         )
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.Black.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(6.dp),
+                            color = AmoledBlack,
                             border = BorderStroke(1.dp, GlassBorder)
                         ) {
                             Text(
@@ -278,7 +245,7 @@ fun VariableHzCard(
                         colors = SliderDefaults.colors(
                             thumbColor = ElectricCyan,
                             activeTrackColor = ElectricCyan,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+                            inactiveTrackColor = GlassCardSubtle
                         ),
                         modifier = Modifier.testTag("var_timeout_slider")
                     )
@@ -290,16 +257,16 @@ fun VariableHzCard(
                         listOf(1000L to "1s", 2000L to "2s", 3000L to "3s", 5000L to "5s").forEach { (ms, label) ->
                             val active = config.timeoutMs == ms
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (active) ElectricCyan.copy(alpha = 0.18f) else GlassCardSubtle,
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (active) AmoledBlack else GlassCardSubtle,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (active) ElectricCyan.copy(alpha = 0.55f) else GlassBorder
+                                    if (active) ElectricCyan else GlassBorder
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .clickable { onTimeoutChange(ms) }
                                     .testTag("var_timeout_chip_${label}")
                             ) {
@@ -319,12 +286,8 @@ fun VariableHzCard(
                     }
                 }
 
-                // Live input detector telemetry strip
-                AnimatedVisibility(
-                    visible = isRunning,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
+                // Plain static input detector status line
+                if (isRunning) {
                     val detectorText = when (runtime.detectorSource) {
                         InputDetectorSource.ROOT_GETEVENT -> stringResource(
                             R.string.variable_hz_detector_getevent,
@@ -338,9 +301,9 @@ fun VariableHzCard(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.Black.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.25f)),
+                        shape = RoundedCornerShape(8.dp),
+                        color = AmoledBlack,
+                        border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -368,7 +331,7 @@ fun VariableHzCard(
             }
 
             HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 14.dp),
                 color = GlassBorder
             )
 
@@ -376,15 +339,15 @@ fun VariableHzCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(GlassCardSubtle.copy(alpha = 0.65f))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .background(GlassCardSubtle)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = stringResource(R.string.section_bg_permissions),
                     style = MaterialTheme.typography.labelMedium,
                     color = TextTertiary,
-                    letterSpacing = 1.2.sp
+                    letterSpacing = 1.1.sp
                 )
 
                 PermissionRow(
@@ -438,9 +401,9 @@ private fun PhaseStatusPill(
     }
 
     Surface(
-        shape = CircleShape,
-        color = accent.copy(alpha = if (runtime.isRunning) 0.18f else 0.10f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
+        shape = RoundedCornerShape(4.dp),
+        color = AmoledBlack,
+        border = BorderStroke(1.dp, accent.copy(alpha = if (runtime.isRunning) 0.7f else 0.3f))
     ) {
         Text(
             text = label,
@@ -449,7 +412,7 @@ private fun PhaseStatusPill(
             fontWeight = FontWeight.Bold,
             color = accent,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }
@@ -469,7 +432,7 @@ private fun ModeRangeSelectorRow(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = TextSecondary,
-            letterSpacing = 1.1.sp
+            letterSpacing = 1.0.sp
         )
 
         Row(
@@ -479,23 +442,21 @@ private fun ModeRangeSelectorRow(
             options.forEach { mode ->
                 val isSelected = mode == selected
                 val enabled = isOptionEnabled(mode)
-                val border = if (isSelected) {
-                    BorderStroke(1.5.dp, accent)
-                } else {
-                    BorderStroke(1.dp, GlassBorder)
-                }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = when {
-                        isSelected -> accent.copy(alpha = 0.18f)
+                        isSelected -> AmoledBlack
                         enabled -> GlassCardSubtle
-                        else -> Color.Black.copy(alpha = 0.25f)
+                        else -> AmoledBlack
                     },
-                    border = border,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) accent else GlassBorder
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(enabled = enabled) { onSelect(mode) }
                         .testTag("${tagPrefix}_${mode.shortLabel}")
                 ) {
@@ -512,7 +473,7 @@ private fun ModeRangeSelectorRow(
                             color = when {
                                 isSelected -> accent
                                 enabled -> TextPrimary
-                                else -> TextTertiary.copy(alpha = 0.45f)
+                                else -> TextTertiary.copy(alpha = 0.4f)
                             }
                         )
                         Spacer(modifier = Modifier.width(3.dp))
@@ -521,7 +482,7 @@ private fun ModeRangeSelectorRow(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.sp,
                             color = when {
-                                isSelected -> accent.copy(alpha = 0.9f)
+                                isSelected -> accent
                                 enabled -> TextSecondary
                                 else -> TextTertiary.copy(alpha = 0.35f)
                             }
@@ -599,15 +560,15 @@ private fun PermissionRow(
             }
         } else {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (optional) GlassCardElevated else StatusWarning.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(8.dp),
+                color = if (optional) GlassCardElevated else AmoledBlack,
                 border = BorderStroke(
                     1.dp,
-                    if (optional) GlassBorder else StatusWarning.copy(alpha = 0.45f)
+                    if (optional) GlassBorder else StatusWarning
                 ),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onRequest)
                     .testTag(testTag)
             ) {
